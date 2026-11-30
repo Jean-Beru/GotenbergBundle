@@ -60,7 +60,10 @@
         "symfony/twig-bundle": "^6.4 || ^7.0 || ^8.0",
         "symfony/var-dumper": "^6.4 || ^7.0 || ^8.0",
         "symfony/yaml": "^6.4 || ^7.0 || ^8.0",
-        "twig/twig": "^3.14"
+        "twig/twig": "^3.18"
+    },
+    "conflict": {
+        "twig/twig": "<3.18"
     },
     "config": {
         "allow-plugins": {
