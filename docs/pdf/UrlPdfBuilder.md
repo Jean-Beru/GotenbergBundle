@@ -1197,7 +1197,7 @@ return $gotenberg
 ```
 
 ### lazy(bool \$lazy)
-Only render templates when the HTTP request is sent, streaming the HTML chunk by chunk to keep memory usage<br />minimal. Rendering errors are then thrown during the request instead of when calling this method.<br />
+Only render templates when the HTTP request is sent, streaming the HTML chunk by chunk to keep memory usage<br />minimal. Rendering errors are then thrown during the request instead of when calling this method.<br /><br />Call it before content(), header() and footer(): it only applies to the templates set after it.<br />
 
 ```php
 return $gotenberg

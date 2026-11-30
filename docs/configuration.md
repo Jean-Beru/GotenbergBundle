@@ -96,6 +96,9 @@ sensiolabs_gotenberg:
         pdf:
             html:
 
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
+
                 # Add default header to the builder.
                 header:
 
@@ -299,6 +302,9 @@ sensiolabs_gotenberg:
                     flatten: null
             url:
 
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
+
                 # Add default header to the builder.
                 header:
 
@@ -500,6 +506,9 @@ sensiolabs_gotenberg:
                     # Flattening PDFs. - default None. https://gotenberg.dev/docs/8.x/routes#flatten-chromium
                     flatten: null
             markdown:
+
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
 
                 # Add default header to the builder.
                 header:
@@ -924,6 +933,9 @@ sensiolabs_gotenberg:
         screenshot:
             html:
 
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
+
                 # The device screen width in pixels. - default 800. https://gotenberg.dev/docs/8.x/convert-with-chromium/screenshot-html#rendering-behavior
                 width:                null
 
@@ -1051,6 +1063,9 @@ sensiolabs_gotenberg:
                         # - { name: 'X-Custom-Header', value: 'custom-header-value' }
             url:
 
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
+
                 # The device screen width in pixels. - default 800. https://gotenberg.dev/docs/8.x/convert-with-chromium/screenshot-url
                 width:                null
 
@@ -1177,6 +1192,9 @@ sensiolabs_gotenberg:
                         # Or the syntax below is also possible
                         # - { name: 'X-Custom-Header', value: 'custom-header-value' }
             markdown:
+
+                # Only render the templates when the HTTP request is sent, streaming the HTML to Gotenberg - default false.
+                lazy:                 null
 
                 # The device screen width in pixels. - default 800. https://gotenberg.dev/docs/8.x/convert-with-chromium/screenshot-markdown#rendering-behavior
                 width:                null
