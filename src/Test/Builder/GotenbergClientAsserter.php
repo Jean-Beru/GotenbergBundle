@@ -31,8 +31,14 @@ class GotenbergClientAsserter implements GotenbergClientInterface
             $this->endpoint = $endpoint;
             $this->payload = $payload;
 
-            // Force DataPart resolution.
-            iterator_to_array($payload->bodyToIterable(), false);
+            if (!$payload->isBodyResolved()) {
+                // A deferred body only knows its fields once sent.
+                iterator_to_array($payload->bodyToIterable(), false);
+
+                if (null !== $failure = $payload->getFailure()) {
+                    throw $failure;
+                }
+            }
 
             $this->body = $payload->getFormData()->getParts();
         } catch (\Throwable $t) {

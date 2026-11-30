@@ -2,6 +2,7 @@
 
 namespace Sensiolabs\GotenbergBundle\Builder;
 
+use Sensiolabs\GotenbergBundle\Exception\LogicException;
 use Symfony\Component\Mime\Header\Headers;
 use Symfony\Component\Mime\Part\Multipart\FormDataPart;
 
@@ -18,6 +19,8 @@ final class Payload
     private array|null $resolvedBodyOptions;
 
     private string|null $boundary = null;
+
+    private \Throwable|null $failure = null;
 
     /**
      * Passing a closure defers the resolution of the fields until the body is written to the wire.
@@ -45,17 +48,19 @@ final class Payload
     /**
      * Compiles the values into a FormDataPart to send to the HTTP client.
      *
-     * Deferred fields are resolved without being rendered. Prefer {@see self::bodyToIterable()} to send the
-     * body, as it is the only way for a streamed part to register extra fields while it is being rendered.
+     * @throws LogicException while a deferred body is not resolved: a streamed part registers extra fields as it renders
      */
     public function getFormData(): FormDataPart
     {
-        return new FormDataPart($this->getBodyOptions());
+        if (null === $this->resolvedBodyOptions) {
+            throw new LogicException(\sprintf('The body holds a streamed part and is only known once sent, use "%s::bodyToIterable()" and "%s::getPreparedHeaders()" instead.', self::class, self::class));
+        }
+
+        return new FormDataPart($this->resolvedBodyOptions);
     }
 
     /**
-     * Compiles the values into Headers to send to the HTTP client, including the Content-Type describing the
-     * body returned by {@see self::bodyToIterable()}.
+     * Compiles the values into Headers to send to the HTTP client.
      */
     public function getHeaders(): Headers
     {
@@ -67,6 +72,15 @@ final class Payload
             $headers->addHeader($name, $value);
         }
 
+        return $headers;
+    }
+
+    /**
+     * Adds to the headers the Content-Type describing the body returned by {@see self::bodyToIterable()}.
+     */
+    public function getPreparedHeaders(): Headers
+    {
+        $headers = $this->getHeaders();
         $headers->addParameterizedHeader('Content-Type', 'multipart/form-data', ['boundary' => $this->getBoundary()]);
 
         return $headers;
@@ -83,21 +97,43 @@ final class Payload
     public function bodyToIterable(): \Generator
     {
         $boundary = $this->getBoundary();
+        $deferred = null === $this->resolvedBodyOptions;
         $resolved = [];
+        $this->failure = null;
 
-        foreach ($this->resolvedBodyOptions ?? ($this->bodyOptions)() as $fields) {
-            $resolved[] = $fields;
+        try {
+            foreach ($this->resolvedBodyOptions ?? ($this->bodyOptions)() as $fields) {
+                $resolved[] = $fields;
 
-            foreach ((new FormDataPart([$fields]))->getParts() as $part) {
-                yield '--'.$boundary."\r\n";
-                yield from $part->toIterable();
-                yield "\r\n";
+                foreach ((new FormDataPart([$fields]))->getParts() as $part) {
+                    yield '--'.$boundary."\r\n";
+                    yield from $part->toIterable();
+                    yield "\r\n";
+                }
             }
+        } catch (\Throwable $failure) {
+            if (!$deferred) {
+                throw $failure;
+            }
+
+            // Thrown from here, it surfaces in whichever response the HTTP client is reading. The body stops
+            // short of its closing boundary instead, and the result of this very request reports the failure.
+            $this->failure = $failure;
+
+            return;
         }
 
         $this->resolvedBodyOptions = $resolved;
 
         yield '--'.$boundary."--\r\n";
+    }
+
+    /**
+     * What stopped a deferred body while it was sent, if anything.
+     */
+    public function getFailure(): \Throwable|null
+    {
+        return $this->failure;
     }
 
     /**
@@ -117,8 +153,6 @@ final class Payload
      * resolves the fields against the state the rendering leaves behind.
      *
      * @return list<array<string, mixed>>
-     *
-     * @internal introspection hook for the profiler
      */
     public function getBodyOptions(): array
     {

@@ -8,10 +8,63 @@ use Sensiolabs\GotenbergBundle\Builder\Payload;
 use Sensiolabs\GotenbergBundle\Client\GotenbergClient;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\Retry\GenericRetryStrategy;
+use Symfony\Component\HttpClient\RetryableHttpClient;
 use Symfony\Component\HttpFoundation\Response;
 
 final class GotenbergClientTest extends TestCase
 {
+    public function testContentTypeBoundaryIsTheOneOfTheBody(): void
+    {
+        $requests = [];
+        $gotenbergClient = new GotenbergClient(self::createRecordingHttpClient($requests));
+
+        $gotenbergClient->call('/some/url', new Payload([['url' => 'https://google.com']], []));
+
+        self::assertCount(1, $requests);
+        self::assertSame(1, preg_match('#^multipart/form-data; boundary=(?P<boundary>.+)$#', $requests[0]['contentType'], $matches));
+        self::assertStringStartsWith('--'.$matches['boundary']."\r\n", $requests[0]['body']);
+        self::assertStringEndsWith('--'.$matches['boundary']."--\r\n", $requests[0]['body']);
+    }
+
+    public function testBodyIsSentAgainWhenTheRequestIsRetried(): void
+    {
+        $requests = [];
+        $httpClient = new RetryableHttpClient(self::createRecordingHttpClient($requests, [503, 200]), new GenericRetryStrategy(delayMs: 0), 1);
+
+        $response = (new GotenbergClient($httpClient))->call('/some/url', new Payload([['url' => 'https://google.com']], []));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertCount(2, $requests);
+        self::assertNotSame('', $requests[0]['body']);
+        self::assertSame($requests[0]['body'], $requests[1]['body']);
+    }
+
+    /**
+     * @param list<array{contentType: string, body: string}> $requests
+     * @param list<int>                                      $statusCodes
+     */
+    private static function createRecordingHttpClient(array &$requests, array $statusCodes = [200]): MockHttpClient
+    {
+        return new MockHttpClient(static function (string $method, string $url, array $options) use (&$requests, &$statusCodes): MockResponse {
+            $body = '';
+            while ('' !== $chunk = $options['body'](16372)) {
+                $body .= $chunk;
+            }
+
+            $contentType = '';
+            foreach ($options['headers'] as $header) {
+                if (0 === stripos($header, 'content-type: ')) {
+                    $contentType = substr($header, 14);
+                }
+            }
+
+            $requests[] = ['contentType' => $contentType, 'body' => $body];
+
+            return new MockResponse('', ['http_code' => array_shift($statusCodes) ?? 200]);
+        }, 'http://localhost:3000');
+    }
+
     public function testCallIsCorrectlyFormatted(): void
     {
         /** @var string $stream */

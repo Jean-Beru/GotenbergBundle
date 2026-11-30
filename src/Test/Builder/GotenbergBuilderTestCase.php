@@ -181,6 +181,8 @@ abstract class GotenbergBuilderTestCase extends TestCase
     {
         foreach ($this->client->getBody() as $part) {
             if ($part instanceof StreamedDataPart && $part->getFilename() === $filename) {
+                $this->addToAssertionCount(1);
+
                 return;
             }
         }

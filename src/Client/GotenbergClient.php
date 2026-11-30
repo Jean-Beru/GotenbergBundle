@@ -18,7 +18,7 @@ final class GotenbergClient implements GotenbergClientInterface
 
     public function call(string $endpoint, Payload $payload): ResponseInterface
     {
-        $headers = $payload->getHeaders();
+        $headers = $payload->getPreparedHeaders();
 
         // Unfold header values not accepted by HttpClient
         // @see https://www.rfc-editor.org/rfc/rfc2822.html#section-2.2.3

@@ -156,6 +156,31 @@ final class BuilderConfiguratorTest extends GotenbergBuilderTestCase
         ], $deprecations);
     }
 
+    public function testLazyConfigurationAppliesToTheTemplatesOfTheConfiguration(): void
+    {
+        $twig = new Environment(new FilesystemLoader(self::FIXTURE_DIR), [
+            'strict_variables' => true,
+        ]);
+        $twig->addRuntimeLoader(new class implements RuntimeLoaderInterface {
+            public function load(string $class): object|null
+            {
+                return GotenbergRuntime::class === $class ? new GotenbergRuntime() : null;
+            }
+        });
+        $this->container->set('twig', $twig);
+
+        $this->configure($this->getBuilder(), [
+            'header' => ['template' => 'templates/header.html.twig', 'context' => ['name' => 'John Doe']],
+            'footer' => ['template' => 'templates/footer.html.twig', 'context' => ['name' => 'John Doe']],
+            'lazy' => true,
+        ]);
+
+        $this->getBuilder()->generate();
+
+        $this->assertContentFileIsStreamed('header.html');
+        $this->assertContentFileIsStreamed('footer.html');
+    }
+
     /**
      * @param array<string, mixed> $values
      */

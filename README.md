@@ -266,6 +266,7 @@ class YourController
 3. [Working with assets](./docs/assets.md)
 4. [Async & Webhooks](./docs/webhook.md)
 5. [Working with fonts](./docs/fonts.md)
+6. [Lazy rendering of Twig templates](./docs/lazy-rendering.md)
 
 ### PDF
 

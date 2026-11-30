@@ -31,6 +31,8 @@ trait PartTrait
      * Only render templates when the HTTP request is sent, streaming the HTML chunk by chunk to keep memory usage
      * minimal. Rendering errors are then thrown during the request instead of when calling this method.
      *
+     * Call it before content(), header() and footer(): it only applies to the templates set after it.
+     *
      * @example lazy()
      */
     #[WithConfigurationNode(new BooleanNodeBuilder('lazy'))]
@@ -58,6 +60,24 @@ trait PartTrait
             throw new PartRenderingException(\sprintf('Could not render template "%s" into PDF part "%s". %s', $template, $part->value, $t->getMessage()), previous: $t);
         }
 
+        if (false === $this->lazy) {
+            $runtime = $twig->getRuntime(GotenbergRuntime::class);
+            $runtime->setBuilder($this);
+
+            try {
+                // Unlike stream(), render() also captures what legacy Twig nodes and functions echo.
+                $html = $loadedTemplate->render($context);
+            } catch (\Throwable $t) {
+                throw new PartRenderingException(\sprintf('Could not render template "%s" into PDF part "%s". %s', $template, $part->value, $t->getMessage()), previous: $t);
+            } finally {
+                $runtime->setBuilder(null);
+            }
+
+            $this->getBodyBag()->set($part->value, new RenderedPart($part, $html));
+
+            return $this;
+        }
+
         // Rendering is deferred until the request body is sent, so the HTML is streamed chunk by chunk to Gotenberg
         // instead of being buffered in memory.
         $renderer = function () use ($twig, $loadedTemplate, $template, $part, $context): \Generator {
@@ -78,17 +98,6 @@ trait PartTrait
                 $runtime->setBuilder(null);
             }
         };
-
-        if (false === $this->lazy) {
-            $html = '';
-            foreach ($renderer() as $chunk) {
-                $html .= $chunk;
-            }
-
-            $this->getBodyBag()->set($part->value, new RenderedPart($part, $html));
-
-            return $this;
-        }
 
         $this->getBodyBag()->set($part->value, new StreamedPart($part, $renderer));
 
