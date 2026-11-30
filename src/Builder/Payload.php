@@ -2,6 +2,7 @@
 
 namespace Sensiolabs\GotenbergBundle\Builder;
 
+use Sensiolabs\GotenbergBundle\Exception\LogicException;
 use Symfony\Component\Mime\Header\Headers;
 use Symfony\Component\Mime\Part\Multipart\FormDataPart;
 
@@ -45,17 +46,19 @@ final class Payload
     /**
      * Compiles the values into a FormDataPart to send to the HTTP client.
      *
-     * Deferred fields are resolved without being rendered. Prefer {@see self::bodyToIterable()} to send the
-     * body, as it is the only way for a streamed part to register extra fields while it is being rendered.
+     * @throws LogicException while a deferred body is not resolved: a streamed part registers extra fields as it renders
      */
     public function getFormData(): FormDataPart
     {
-        return new FormDataPart($this->getBodyOptions());
+        if (null === $this->resolvedBodyOptions) {
+            throw new LogicException(\sprintf('The body holds a streamed part and is only known once sent, use "%s::bodyToIterable()" and "%s::getPreparedHeaders()" instead.', self::class, self::class));
+        }
+
+        return new FormDataPart($this->resolvedBodyOptions);
     }
 
     /**
-     * Compiles the values into Headers to send to the HTTP client, including the Content-Type describing the
-     * body returned by {@see self::bodyToIterable()}.
+     * Compiles the values into Headers to send to the HTTP client.
      */
     public function getHeaders(): Headers
     {
@@ -67,6 +70,15 @@ final class Payload
             $headers->addHeader($name, $value);
         }
 
+        return $headers;
+    }
+
+    /**
+     * Adds to the headers the Content-Type describing the body returned by {@see self::bodyToIterable()}.
+     */
+    public function getPreparedHeaders(): Headers
+    {
+        $headers = $this->getHeaders();
         $headers->addParameterizedHeader('Content-Type', 'multipart/form-data', ['boundary' => $this->getBoundary()]);
 
         return $headers;
@@ -117,8 +129,6 @@ final class Payload
      * resolves the fields against the state the rendering leaves behind.
      *
      * @return list<array<string, mixed>>
-     *
-     * @internal introspection hook for the profiler
      */
     public function getBodyOptions(): array
     {
