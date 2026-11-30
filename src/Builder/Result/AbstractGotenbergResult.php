@@ -2,6 +2,7 @@
 
 namespace Sensiolabs\GotenbergBundle\Builder\Result;
 
+use Sensiolabs\GotenbergBundle\Builder\Payload;
 use Sensiolabs\GotenbergBundle\Exception\ClientException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
@@ -20,7 +21,23 @@ abstract class AbstractGotenbergResult
 
     private bool $executed = false;
 
+    public function __destruct()
+    {
+        // Never read back, a deferred body that stopped short would only show as the HTTP error Gotenberg answers.
+        if (false === $this->getPayload()?->isBodyResolved()) {
+            $this->ensureExecution();
+        }
+    }
+
     abstract protected function getResponse(): ResponseInterface;
+
+    /**
+     * The payload the response answers to, when the result knows it.
+     */
+    protected function getPayload(): Payload|null
+    {
+        return null;
+    }
 
     public function getStatusCode(): int
     {
@@ -62,11 +79,18 @@ abstract class AbstractGotenbergResult
                 throw new ClientException($this->getResponse()->getContent(false), $this->statusCode);
             }
         } catch (HttpExceptionInterface $e) {
-            throw new ClientException($this->getErrorMessage($e), $e->getCode(), $e);
+            throw $this->getPayload()?->getFailure() ?? new ClientException($this->getErrorMessage($e), $e->getCode(), $e);
         } catch (ExceptionInterface $e) {
-            throw new ClientException($e->getMessage(), $e->getCode(), $e);
+            throw $this->getPayload()?->getFailure() ?? new ClientException($e->getMessage(), $e->getCode(), $e);
+        } catch (ClientException $e) {
+            throw $this->getPayload()?->getFailure() ?? $e;
         } finally {
             $this->executed = true;
+        }
+
+        // Whatever Gotenberg answered to a body that stopped short, the failure that stopped it is the error.
+        if (null !== $failure = $this->getPayload()?->getFailure()) {
+            throw $failure;
         }
     }
 

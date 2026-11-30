@@ -20,6 +20,8 @@ final class Payload
 
     private string|null $boundary = null;
 
+    private \Throwable|null $failure = null;
+
     /**
      * Passing a closure defers the resolution of the fields until the body is written to the wire.
      *
@@ -95,21 +97,43 @@ final class Payload
     public function bodyToIterable(): \Generator
     {
         $boundary = $this->getBoundary();
+        $deferred = null === $this->resolvedBodyOptions;
         $resolved = [];
+        $this->failure = null;
 
-        foreach ($this->resolvedBodyOptions ?? ($this->bodyOptions)() as $fields) {
-            $resolved[] = $fields;
+        try {
+            foreach ($this->resolvedBodyOptions ?? ($this->bodyOptions)() as $fields) {
+                $resolved[] = $fields;
 
-            foreach ((new FormDataPart([$fields]))->getParts() as $part) {
-                yield '--'.$boundary."\r\n";
-                yield from $part->toIterable();
-                yield "\r\n";
+                foreach ((new FormDataPart([$fields]))->getParts() as $part) {
+                    yield '--'.$boundary."\r\n";
+                    yield from $part->toIterable();
+                    yield "\r\n";
+                }
             }
+        } catch (\Throwable $failure) {
+            if (!$deferred) {
+                throw $failure;
+            }
+
+            // Thrown from here, it surfaces in whichever response the HTTP client is reading. The body stops
+            // short of its closing boundary instead, and the result of this very request reports the failure.
+            $this->failure = $failure;
+
+            return;
         }
 
         $this->resolvedBodyOptions = $resolved;
 
         yield '--'.$boundary."--\r\n";
+    }
+
+    /**
+     * What stopped a deferred body while it was sent, if anything.
+     */
+    public function getFailure(): \Throwable|null
+    {
+        return $this->failure;
     }
 
     /**

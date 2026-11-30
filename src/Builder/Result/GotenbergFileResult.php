@@ -2,6 +2,7 @@
 
 namespace Sensiolabs\GotenbergBundle\Builder\Result;
 
+use Sensiolabs\GotenbergBundle\Builder\Payload;
 use Sensiolabs\GotenbergBundle\Exception\ProcessorException;
 use Sensiolabs\GotenbergBundle\Processor\ProcessorInterface;
 use Symfony\Component\HttpFoundation\HeaderUtils;
@@ -48,12 +49,18 @@ class GotenbergFileResult extends AbstractGotenbergResult
         private readonly ResponseStreamInterface $stream,
         private ProcessorInterface $processor,
         private string $disposition,
+        private readonly Payload|null $payload = null,
     ) {
     }
 
     protected function getResponse(): ResponseInterface
     {
         return $this->stream->key();
+    }
+
+    protected function getPayload(): Payload|null
+    {
+        return $this->payload;
     }
 
     /**

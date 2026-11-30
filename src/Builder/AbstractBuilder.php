@@ -89,15 +89,17 @@ abstract class AbstractBuilder implements BuilderAsyncInterface, BuilderFileInte
     {
         $this->validatePayloadBody();
 
+        $payload = $this->buildPayload();
         $response = $this->getClient()->call(
             $this->getEndpoint(),
-            $this->buildPayload(),
+            $payload,
         );
 
         return new GotenbergFileResult(
             $this->getClient()->stream($response),
             $this->processor,
             $this->headerDisposition,
+            $payload,
         );
     }
 
@@ -105,13 +107,15 @@ abstract class AbstractBuilder implements BuilderAsyncInterface, BuilderFileInte
     {
         $this->validatePayloadBody();
 
+        $payload = $this->buildPayload();
         $response = $this->getClient()->call(
             $this->getEndpoint(),
-            $this->buildPayload(),
+            $payload,
         );
 
         return new GotenbergAsyncResult(
             $response,
+            $payload,
         );
     }
 
@@ -196,10 +200,14 @@ abstract class AbstractBuilder implements BuilderAsyncInterface, BuilderFileInte
         $version = $this->getVersion();
         $logger = $this->getLogger();
 
-        $bodyFactory = $this->createPayloadBodyFactory($bodyNormalizers, $version, $logger);
+        $fields = $this->getBodyBag()->all();
+        $deferred = $this->hasStreamedPart();
+
+        // The normalizers validate the configuration, so they always run here; a deferred body runs them again once sent.
+        $body = iterator_to_array($this->createPayloadBodyFactory($fields, $bodyNormalizers, $version, $deferred ? null : $logger)(), false);
 
         return new Payload(
-            $this->hasStreamedPart() ? $bodyFactory : iterator_to_array($bodyFactory(), false),
+            $deferred ? $this->createPayloadBodyFactory($fields, $bodyNormalizers, $version, $logger) : $body,
             array_merge(...iterator_to_array($this->normalizePayloadHeaders($headerNormalizers, $version, $logger), false)),
         );
     }
@@ -216,14 +224,15 @@ abstract class AbstractBuilder implements BuilderAsyncInterface, BuilderFileInte
     }
 
     /**
+     * @param array<string, mixed>                                                                                       $fields      the body bag as it is on generate()
      * @param array<string, false|(\Closure(string, mixed, Version, LoggerInterface|null): list<array<string, string>>)> $normalizers
      *
      * @return \Closure(): \Generator<int, array<string, string>>
      */
-    private function createPayloadBodyFactory(array $normalizers, Version $version, LoggerInterface|null $logger): \Closure
+    private function createPayloadBodyFactory(array $fields, array $normalizers, Version $version, LoggerInterface|null $logger): \Closure
     {
-        $normalize = function (bool $streamed) use ($normalizers, $version, $logger): \Generator {
-            foreach ($this->getBodyBag()->all() as $key => $value) {
+        $normalize = static function (array $fields, bool $streamed) use ($normalizers, $version, $logger): \Generator {
+            foreach ($fields as $key => $value) {
                 if (($value instanceof StreamedPart) !== $streamed) {
                     continue;
                 }
@@ -238,12 +247,16 @@ abstract class AbstractBuilder implements BuilderAsyncInterface, BuilderFileInte
             }
         };
 
-        // Streamed parts are sent first. Rendering them may register extra fields - assets referenced from a Twig
-        // template, typically - and the body bag is only read back for the remaining fields once every streamed
-        // part has been written to the wire.
-        return static function () use ($normalize): \Generator {
-            yield from $normalize(true);
-            yield from $normalize(false);
+        // Streamed parts are sent first. Rendering them registers on the builder the assets their Twig templates
+        // reference: these are the only fields read back from it, the others stay as they were on generate().
+        return function () use ($normalize, $fields): \Generator {
+            yield from $normalize($fields, true);
+
+            if (null !== $assets = $this->getBodyBag()->get('assets')) {
+                $fields['assets'] = $assets;
+            }
+
+            yield from $normalize($fields, false);
         };
     }
 

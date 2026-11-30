@@ -6,6 +6,8 @@ namespace Sensiolabs\GotenbergBundle\Tests\Builder\Result;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Sensiolabs\GotenbergBundle\Builder\Payload;
+use Sensiolabs\GotenbergBundle\Builder\Result\GotenbergAsyncResult;
 use Sensiolabs\GotenbergBundle\Builder\Result\GotenbergFileResult;
 use Sensiolabs\GotenbergBundle\Exception\ClientException;
 use Sensiolabs\GotenbergBundle\Exception\ProcessorException;
@@ -16,6 +18,7 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\ServerExceptionInterface;
 use Symfony\Contracts\HttpClient\ResponseStreamInterface;
 
 class GotenbergFileResultTest extends TestCase
@@ -294,11 +297,71 @@ class GotenbergFileResultTest extends TestCase
         yield 'multi-byte character on the limit' => [str_repeat('a', 4095).'éb', str_repeat('a', 4095).'…'];
     }
 
-    private function getFailingGotenbergFileResult(MockResponse $mockResponse): GotenbergFileResult
+    #[DataProvider('provideAnswersToAStoppedBody')]
+    public function testFailureOfTheRequestBodyIsThrownWhateverGotenbergAnswers(MockResponse $mockResponse): void
+    {
+        $failure = new \DomainException('The template blew up.');
+        $payload = new Payload(static function () use ($failure): \Generator {
+            yield ['url' => 'https://example.com'];
+
+            throw $failure;
+        }, []);
+        iterator_to_array($payload->bodyToIterable(), false);
+
+        $fileResult = $this->getFailingGotenbergFileResult($mockResponse, $payload);
+
+        try {
+            $fileResult->getStatusCode();
+
+            self::fail('The failure of the request body must be thrown.');
+        } catch (\DomainException $e) {
+            self::assertSame($failure, $e);
+        }
+    }
+
+    public function testFailureOfTheRequestBodyIsThrownWhenTheResultIsNeverRead(): void
+    {
+        $payload = new Payload(static function (): \Generator {
+            yield ['url' => 'https://example.com'];
+
+            throw new \DomainException('The template blew up.');
+        }, []);
+        iterator_to_array($payload->bodyToIterable(), false);
+
+        $client = new MockHttpClient([new MockResponse('unexpected EOF', ['http_code' => 400])]);
+        $result = new GotenbergAsyncResult($client->request('POST', '/forms/chromium/convert/url'), $payload);
+
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('The template blew up.');
+
+        unset($result);
+    }
+
+    public function testResultThatIsNeverReadLeavesANonDeferredBodyToTheHttpClient(): void
+    {
+        $client = new MockHttpClient([new MockResponse('', ['http_code' => 500])]);
+        $result = new GotenbergAsyncResult($client->request('POST', '/forms/chromium/convert/url'), new Payload([['url' => 'https://example.com']], []));
+
+        $this->expectException(ServerExceptionInterface::class);
+
+        unset($result);
+    }
+
+    /**
+     * @return iterable<string, array{MockResponse}>
+     */
+    public static function provideAnswersToAStoppedBody(): iterable
+    {
+        yield 'client error' => [new MockResponse('unexpected EOF', ['http_code' => 400, 'response_headers' => ['content-type' => 'text/plain; charset=UTF-8']])];
+        yield 'server error' => [new MockResponse('', ['http_code' => 500])];
+        yield 'success' => [new MockResponse('%PDF', ['http_code' => 200])];
+    }
+
+    private function getFailingGotenbergFileResult(MockResponse $mockResponse, Payload|null $payload = null): GotenbergFileResult
     {
         $client = new MockHttpClient([$mockResponse]);
         $stream = $client->stream($client->request('POST', '/forms/chromium/convert/url'));
 
-        return new GotenbergFileResult($stream, new InMemoryProcessor(), HeaderUtils::DISPOSITION_ATTACHMENT);
+        return new GotenbergFileResult($stream, new InMemoryProcessor(), HeaderUtils::DISPOSITION_ATTACHMENT, $payload);
     }
 }
